@@ -1,0 +1,54 @@
+    1  Rscript
+    2  Rscript
+    3  while_loop.R
+    4  pwd
+    5  Rscript while_loop.R
+    6  ls -l
+    7  Rscript while_loop.R
+    8  Rscript while_loop.R
+    9  ls -l
+   10  Rscript while_loop.R
+   11  Rscript
+   12  cd
+   13  cd U45 Data Engineering øvelser
+   14  cd dokumenter
+   15  ls
+   16  cd
+   17  cd "OneDrive/Dokumenter/RStudio/U45 Data Engineering øvelser
+   18  "
+   19  cd OneDrive/Dokumenter/RStudio/U45\ Data\ Engineering\ øvelser/
+   20  ls
+   21  Rscript while_loop.R
+   22  cd ~/Downloads/
+   23  chmod 400 ola5_opg2.pem
+   24  ls *.pem
+   25  cd '/c/Users/adamj/OneDrive/Dataanalyse/Flow 3 - Data Engineering/OLA 5'
+   26  ls
+   27  chmod 400 ola5_opg2.pem.txt
+   28  ssh -i "ola5_opg2.pem.txt" ubuntu@16.170.169.208
+   29  cd '/c/Users/adamj/OneDrive/Dataanalyse/Flow 3 - Data Engineering/OLA 5'
+   30  ssh -i "ola5_opg2.pem.txt" ubuntu@13.48.124.20
+   31  scp -i "ola5_opg2.pem.txt" Bilbasen.R ubuntu@13.48.124.20:~/
+   32  scp -i "ola5_opg2.pem.txt" Bilbasen.R ubuntu@13.48.124.20:~/
+   33  ssh -i "ola5_opg2.pem.txt" ubuntu@13.48.124.20
+   34  scp -i "ola5_opg2.pem.txt" Bilbasen.R ubuntu@13.48.124.20:~/
+   35  ssh -i "ola5_opg2.pem.txt" ubuntu@13.48.124.20
+   36  ssh -i "ola5_opg2.pem.txt" ubuntu@13.48.124.20
+   37  ssh -i "ola5_opg2.pem.txt" ubuntu@51.21.104.210
+   38  printf "*.pem.txt\n*.rds\n*.csv\nconnect.R\n" > .gitignore
+   39  cat .gitignore
+   40  git init
+   41  git status
+   42  git add .gitignore Bilbasen.R
+   43  git commit -m "Opdeler i Bilbasen.R og lokalt connect.R
+"
+   44  git config --global user.name "AdamKJac"
+   45  git config --global user-email "cph-aj605@stud.ek.dk"
+   46  git config --global user.email "cph-aj605@stud.ek.dk"
+   47  git commit -m "Opdeler i Bilbasen.R og lokal connect.R"
+   48  git branch -M main
+   49  git remote add origin https://github.com/AdamKJac/AWS_opgave.git
+   50  git pull origin main --allow-unrelated-histories --no-edit
+   51  git push -u origin main
+   52  ssh -i "ola5_opg2.pem.txt" ubuntu@51.21.104.210
+   53  history > gitbash_kommandoer.txt
