@@ -21,8 +21,21 @@ d <- read.csv(fil, sep = ";", dec = ",", fileEncoding = "latin1",
 dim(d)   # ca. 4484 virksomheder og 228 kolonner
 
 # Lille hjælpefunktion: find en kolonne ud fra en del af dens navn
-# (så vi slipper for at skrive æ/ø/å i kolonnenavnene)
-kol <- function(tekst) d[[grep(tekst, names(d), fixed = TRUE)[1]]]
+# (så vi slipper for at skrive æ/ø/å i kolonnenavnene).
+# 'aar' er valgfri: kol("Kortfristet", "2020") finder den kolonne, der
+# indeholder BÅDE "Kortfristet" og "2020".
+kol <- function(tekst, aar = "") {
+  hit <- grepl(tekst, names(d), fixed = TRUE) & grepl(aar, names(d), fixed = TRUE)
+  d[[which(hit)[1]]]
+}
+
+# Hjælpefunktion til kildeangivelse nederst til højre på alle figurer.
+# Den skrives i den ydre margin (outer = TRUE), som vi reserverer med oma.
+# adj = 1 betyder højrestillet.
+par(oma = c(1.5, 0, 0, 0))   # 1,5 linjes ydre margin i bunden
+kilde <- function(tekst) {
+  mtext(tekst, side = 1, line = 0.3, outer = TRUE, adj = 1, cex = 0.7, font = 3)
+}
 
 # -------------------------------------------------------------
 # 1. Gør svarvariablen klar (ordnet faktor)
@@ -57,12 +70,13 @@ farver <- c("#b2182b", "#ef8a62", "#bdbdbd", "#67a9cf", "#2166ac")  # rød -> gr
 par(mar = c(5, 4, 4, 1))
 bp <- barplot(andel, col = farver, ylim = c(0, max(andel) * 1.15),
               ylab = "Andel af virksomheder (%)",
-              main = "Hvordan ser du mulighederne for at låne penge til din virksomhed?",
+              main = "72% procent af virksomheder har positive udsyn til lånemuligheder",
               cex.main = 0.95)
 text(bp, andel, labels = paste0(round(andel), "%\n(n=", antal, ")"),
      pos = 3, cex = 0.8)
 mtext(paste0("N = ", sum(antal), " virksomheder (", sum(is.na(d$svar)),
              " 'Ved ikke' udeladt)"), side = 1, line = 3, cex = 0.8)
+kilde("Kilde: Data hentet fra uddelt regnskab, behandlet af os")
 
 # =============================================================
 # OPGAVE 3.2 - Cumulative Link Model
@@ -72,12 +86,27 @@ mtext(paste0("N = ", sum(antal), " virksomheder (", sum(is.na(d$svar)),
 # afkastningsgrad og soliditetsgrad er signifikante, mens antal ansatte
 # og geografisk placering ikke er. Geografi findes ikke i vores data
 # (anonymiseret), og vi har kun ét år, så der er ingen årsdummies.
-# Vi tilføjer alder og branche som ekstra kontrolvariable.
+# Alder bruges i stedet for DI's årstal. Vores egne ekstra variable
+# (kort gæld, likviditet, egenkapitalens forrentning og branche)
+# tilføjes i en udvidet model bagefter.
 
 d$balance    <- kol("Balance 2020")              # samlede aktiver, 1.000 kr
 d$soliditet  <- kol("Soliditetsgrad 2020")       # egenkapital / aktiver, %
 d$afkast     <- kol("Afkastningsgrad 2020")      # overskud / aktiver, %
 d$ansatte    <- kol("Antal ansatte Cvr-nr.")
+
+# Nye variable:
+# Kortfristet gæld som ANDEL af balancen (%). Gæld i kroner ville mest
+# måle størrelse igen (store virksomheder har mere af alt), så vi måler
+# i stedet hvor stor en del af aktiverne der er finansieret med kort gæld.
+d$kort_gaeld_andel <- 100 * kol("Kortfristet", "2020") / d$balance
+
+# Likviditetsgrad = omsætningsaktiver / kortfristet gæld (%). Meget skæv
+# (nogle har over 2000%), så vi bruger log().
+d$log_likviditet <- log(kol("Likviditetsgrad 2020"))
+
+# Egenkapitalens forrentning = resultat / egenkapital (%)
+d$ek_forrentning <- kol("Egenkapital forrentning 2020")
 
 # Virksomhedens alder i 2020 (Etableringsdato har formatet dd-mm-åååå)
 etab_aar  <- as.numeric(substr(kol("Etableringsdato"), 7, 10))
@@ -100,42 +129,87 @@ d$log_ansatte <- log(d$ansatte)
 # Et datasæt kun med komplette rækker, så alle modeller bruger
 # præcis de samme virksomheder (nødvendigt for at kunne sammenligne dem)
 md <- na.omit(d[, c("svar", "log_balance", "soliditet", "afkast",
-                    "log_ansatte", "alder", "branche")])
-nrow(md)   # ca. 4423
+                    "log_ansatte", "alder", "branche",
+                    "kort_gaeld_andel", "log_likviditet", "ek_forrentning")])
+nrow(md)   # ca. 4371 (ca. 50 mangler egenkapitalens forrentning)
 
-# --- Fuld model ------------------------------------------------
-m_fuld <- clm(svar ~ log_balance + soliditet + afkast + log_ansatte + alder + branche,
+# Modelstrategi (som i DI's bilag): fra generel til specifik model.
+#   1) Fuld model      = DI's variable fra tabel 1 (dem vi har data for)
+#   2) Reduceret model = kun de variable der er signifikante i VORES data
+#   3) Udvidet model   = reduceret model + VORES egne variable
+#   4) Endelig model   = reduceret model + de af vores variable der bidrager
+#
+# DI's tabel 1 har 6 variable: balance, afkastningsgrad, soliditetsgrad,
+# antal ansatte, geografisk placering og årstal.
+#   - Geografisk placering: findes ikke i vores (anonymiserede) data -> udelades
+#   - Årstal: vi har kun ét år (2020) -> erstattes af virksomhedens ALDER
+# Alle modeller bruger datasættet 'md', så de er estimeret på præcis de
+# samme virksomheder. Det er et krav for at kunne sammenligne dem med anova().
+
+# --- 1) Fuld model (DI's variable, alder i stedet for årstal) ---
+m_fuld <- clm(svar ~ log_balance + afkast + soliditet + log_ansatte + alder,
               data = md, link = "logit")
 summary(m_fuld)
 
 # Hvilke variable bidrager? Likelihood-ratio-test for at fjerne hver variabel
+# (lille p-værdi = variablen skal blive i modellen)
 drop1(m_fuld, test = "Chisq")
 
-# --- Reduceret model -----------------------------------------
-# Kun de variable der var signifikante i drop1()
-m_red <- clm(svar ~ log_balance + log_ansatte + alder, data = md, link = "logit")
+# --- 2) Reduceret model: kun det signifikante fra drop1() --------
+# Forventet: log_balance og log_ansatte (afkast, soliditet og alder har p > 0,4)
+m_red <- clm(svar ~ log_balance + log_ansatte, data = md, link = "logit")
 summary(m_red)
 
-# Til sammenligning: DI's endelige model (balance, afkast, soliditet)
-m_di <- clm(svar ~ log_balance + afkast + soliditet, data = md, link = "logit")
-summary(m_di)
-
-# Er den reducerede model lige så god som den fulde? (stor p-værdi = ja)
+# Var det i orden at fjerne afkast, soliditet og alder?
+# (stor p-værdi = ja, den reducerede model er lige så god)
 anova(m_red, m_fuld)
-AIC(m_fuld, m_red, m_di)
+
+# --- 3) Udvidet model: reduceret model + vores egne variable ------
+m_udv <- update(m_red, . ~ . + kort_gaeld_andel + log_likviditet +
+                  ek_forrentning + branche)
+summary(m_udv)
+
+# Hvilke af vores variable bidrager, når de andre er med?
+drop1(m_udv, test = "Chisq")
+
+# Bidrager vores fire variable SAMLET set? (lille p-værdi = ja)
+anova(m_red, m_udv)
+
+# --- 4) Endelig model: behold kun de af vores variable der bidrager --
+# Forventet: kort_gaeld_andel og log_likviditet (ek_forrentning og branche
+# har p > 0,5 i drop1(m_udv))
+m_slut <- clm(svar ~ log_balance + log_ansatte + kort_gaeld_andel + log_likviditet,
+              data = md, link = "logit")
+summary(m_slut)
+anova(m_red, m_slut)    # er den bedre end den reducerede model?
+anova(m_slut, m_udv)    # er den lige så god som den udvidede? (stor p = ja)
+
+# Sammenligning af alle fire modeller (lavest AIC = bedst)
+AIC(m_fuld, m_red, m_udv, m_slut)
 
 # Antagelsen om proportional odds (samme hældning ved alle tærskler).
 # Stor p-værdi = ingen tegn på brud på antagelsen.
 nominal_test(m_red)
+nominal_test(m_slut)
 
 # Odds ratios med 95%-konfidensintervaller
-exp(cbind(OR = m_red$beta, confint(m_red)))
+exp(cbind(OR = m_red$beta,  confint(m_red)))
+exp(cbind(OR = m_slut$beta, confint(m_slut)))
 
 # Fortolkning med forudsagte sandsynligheder:
-# typisk virksomhed (median ansatte) med lille vs. stor balance
-ny <- data.frame(log_balance = log(c(3000, 12000, 50000)),
-                 log_ansatte = median(md$log_ansatte))
-forudsagt <- predict(m_red, newdata = ny, type = "prob")$fit
+# En "typisk" virksomhed (median på alle variable) med lille, mellem og
+# stor balance. ALLE variable er med i 'ny', så koden virker uanset hvilke
+# variable der er i modellen (det var dét der gav fejl før: alder manglede).
+ny <- data.frame(log_balance      = log(c(3000, 12000, 50000)),
+                 log_ansatte      = median(md$log_ansatte),
+                 alder            = median(md$alder),
+                 soliditet        = median(md$soliditet),
+                 afkast           = median(md$afkast),
+                 kort_gaeld_andel = median(md$kort_gaeld_andel),
+                 log_likviditet   = median(md$log_likviditet),
+                 ek_forrentning   = median(md$ek_forrentning),
+                 branche          = factor("Industri", levels = levels(md$branche)))
+forudsagt <- predict(m_slut, newdata = ny, type = "prob")$fit
 rownames(forudsagt) <- c("Balance 3 mio.", "Balance 12 mio.", "Balance 50 mio.")
 round(100 * forudsagt, 1)
 
@@ -162,7 +236,7 @@ round(pct, 1)
 par(mar = c(8, 9, 4, 1), xpd = TRUE)
 bp <- barplot(t(pct), horiz = TRUE, col = farver, las = 1, border = "white",
               xlab = "Andel af virksomheder (%)",
-              main = "Lånemuligheder fordelt på virksomhedens størrelse (balance 2020)",
+              main = "Opfattede lånemuligheder er proportionalt til virksomhedens balance (balance 2020)",
               cex.main = 0.95, cex.names = 0.8)
 # Forklaringen i 3 kolonner (2 rækker), så den ikke bliver skåret af i siderne
 legend("bottom", inset = c(0, -0.45), legend = niveauer, fill = farver,
@@ -175,6 +249,7 @@ for (i in 1:nrow(pct)) {
   text(midt[i, vis], bp[i], paste0(round(pct[i, vis]), "%"), cex = 0.75)
 }
 par(xpd = FALSE)
+kilde("Kilde: Data hentet fra uddelt regnskab, behandlet af os")
 
 # -------------------------------------------------------------
 # 3.3 (DI-stil) - som figuren på side 6 i "Historisk nemt at låne penge"
@@ -192,7 +267,8 @@ d$gruppe[svar_kode <= 2] <- "Negativ"   # Dårlige / Meget dårlige
 table(d$gruppe)
 
 # Genbrugelig funktion: navn = starten af kolonnenavnet (uden årstal)
-di_figur <- function(navn, ylab, titel, log_skala = FALSE) {
+di_figur <- function(navn, ylab, titel, log_skala = FALSE,
+                     kildetekst = "Kilde: Data hentet fra uddelt regnskab, behandlet af os") {
   aar <- 2016:2020
   grupper <- c("Positiv", "Neutral", "Negativ")
   gns <- matrix(NA, nrow = 3, ncol = length(aar), dimnames = list(grupper, aar))
@@ -209,6 +285,7 @@ di_figur <- function(navn, ylab, titel, log_skala = FALSE) {
   legend("top", legend = c("Positiv (gode/meget gode)", "Neutral",
                            "Negativ (dårlige/meget dårlige)"),
          fill = c("#2166ac", "#bdbdbd", "#b2182b"), horiz = TRUE, bty = "n", cex = 0.75)
+  kilde(kildetekst)
   round(gns, 2)   # tabellen returneres, så tallene kan aflæses
 }
 
@@ -221,6 +298,3 @@ di_figur("Balance", "Gns. log(balance)",
          "Størrelse (log balance) fordelt på vurdering af lånemuligheder",
          log_skala = TRUE)
 
-# (Valgfrit) Afkastningsgrad - DI's figur på side 5
-# di_figur("Afkastningsgrad", "Gns. afkastningsgrad (%)",
-#          "Afkastningsgrad fordelt på vurdering af lånemuligheder")
